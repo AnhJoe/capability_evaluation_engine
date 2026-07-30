@@ -1,0 +1,19 @@
+{
+  "name": "confluence-macro-ui-kit",
+  "version": "1.1.45-next.10",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "lint": "eslint src static/cee/src"
+  },
+  "devDependencies": {
+    "eslint": "^10.8.0",
+    "eslint-plugin-react-hooks": "^7.1.1"
+  },
+  "dependencies": {
+    "@forge/api": "^8.0.2",
+    "@forge/kvs": "^2.0.2",
+    "@forge/resolver": "2.0.0"
+  }
+}
