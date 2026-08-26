@@ -1,35 +1,31 @@
 Capability Evaluation Engine (CEE)
 
----
+- [Summary:](#summary)
+- [Objectives:](#objectives)
+- [Standing up an independent app:](#standing-up-an-independent-app)
+  - [Promoting from development to staging to production:](#promoting-from-development-to-staging-to-production)
+  - [Sharing an install link:](#sharing-an-install-link)
+  - [Setup for your own site:](#setup-for-your-own-site)
+  - [Adding the macro to a Confluence page:](#adding-the-macro-to-a-confluence-page)
+  - [Request type provisioning (why request types are pre-created manually):](#request-type-provisioning-why-request-types-are-pre-created-manually)
+- [Architecture \& Maintenance Guide:](#architecture--maintenance-guide)
+  - [File map:](#file-map)
+  - [Function map (src/index.js):](#function-map-srcindexjs)
+  - [Function map (static/cee/src/App.js):](#function-map-staticceesrcappjs)
+- [Where to make changes:](#where-to-make-changes)
+- [Forms API auth limitation:](#forms-api-auth-limitation)
+  - [Remaining auth options for the Forms API create/read/publish calls:](#remaining-auth-options-for-the-forms-api-createreadpublish-calls)
+- [Rotating the Forms API credential:](#rotating-the-forms-api-credential)
+- [Documentation \& Training References:](#documentation--training-references)
+  - [Forge platform reference:](#forge-platform-reference)
+  - [Atlassian REST APIs used by this app:](#atlassian-rest-apis-used-by-this-app)
 
-TODO (blocking before production use) #1 - service account: the Forms API create-form call currently
-authenticates with the developer's own personal Atlassian credentials (Basic auth, stored as Forge variables
-FORMS_API_EMAIL / FORMS_API_TOKEN), used only to prove out the rest of the workflow end to end. Before this
-app is handed off or used in production, provision a dedicated, non-personal service account (not tied to any
-one person's login) with just enough permission to manage forms/request types on the relevant JSM project, and
-generate an API token for it. Once that account exists:
-1) Log into id.atlassian.com/manage-profile/security/api-tokens as the service account and generate its token.
-2) Run `forge variables set --encrypt FORMS_API_EMAIL` and `forge variables set --encrypt FORMS_API_TOKEN`
-   locally with the service account's email and token - this overwrites the personal credentials currently stored
-   under those same variable names, `forge deploy` afterward.
-
-TODO (blocking before production use) #2 - real project id: the create-form call targets a placeholder JSM
-project ID via the PROJECT_KEY constant in src/config.js (copied from src/config.example.js - gitignored, never
-committed). Before this app is used in production, update PROJECT_KEY to the real target JSM project's numeric
-id on your site (GET /rest/api/3/project/search against your site's cloudId).
-
-TODO (blocking before production use) #3 - real request types: the request type tracker (auto-pick an open
-request type, track in-use forms, delete to free one up) is built and working. What's still a placeholder is
-the REQUEST_TYPES list itself in src/config.js. Before this app is used in production, update that list to the
-real request type ids on your site (GET /rest/servicedeskapi/servicedesk/{id}/requesttype against your site's
-cloudId/service desk).
-
----
 # Summary:
 A Confluence Forge app that generates After Action Review (AAR) evaluation forms for training exercises.
 Instructors select exercise type, hazards, and CDC PHEP capabilities on an Exercise Designer page; this app reads
 that page's content and assembles a matching evaluation form via the Atlassian Forms REST API, published to a
-JSM service desk portal for participants to complete.
+JSM service desk portal for participants to complete. Atlassian Admin knowledge will be required for this project.
+High level architecture slides can be found at https://github.com/user-attachments/files/31483312/CEE.Architecture.pptx.pdf.
 
 # Objectives:
 1) Read exercise metadata and capability/objective selections directly from the Exercise Designer Confluence page.
@@ -44,11 +40,10 @@ it (the `id:` field in manifest.yml). App IDs aren't transferable between Atlass
 collaborating directly on that existing app, you'll need your own independent app before any of 
 "Setup for your own site" applies:
 1) Get an Atlassian account and a Cloud site to develop against. If you don't already have one, sign up at
-   https://id.atlassian.com and create a free, non-production developer site with Confluence and Jira Service 
-   Management enabled - this app needs both. A direct signup link that provisions a test site with the right 
-   products already flagged as a developer instance: https://go.atlassian.com/cloud-dev 
+   https://id.atlassian.com and create a free, non-production developer portal. Here is a direct signup link that provisions 
+   a test site with the right with Confluence and Jira Service Management enabled - this app needs both: https://go.atlassian.com/cloud-dev 
 2) Install Node.js and the Forge CLI and log in: `npm install -g @forge/cli`, then `forge login` with that account's
-   credentials.
+   credentials. If your CLI cannot securely store the credentials, run `$env:FORGE_EMAIL="<email>"` and `$env:FORGE_API_TOKEN="<token>"` instead. You can generate a token at https://id.atlassian.com/manage-profile/security/api-tokens.
 3) Clone this repo, then run `forge register` from its root to mint a brand-new app under your own account.
    This replaces the `id:` field in manifest.yml with your new app's ID - from this point on, the app is
    entirely yours to deploy, install, and manage independently of the original.
@@ -99,9 +94,9 @@ This app was built and tested against a specific Confluence/JSM site, JSM projec
 pre-created request types - none of that is portable as-is. Getting it running on a new site takes four things:
 1) Build the frontend, then deploy and install the app. `manifest.yml` points at `static/cee/build` as the
    macro's resource, but that folder is gitignored and only exists once you build it - `forge deploy` fails
-   with a `missing resource 'static/cee/build'` lint error if you skip this. From the repo root:
-   `cd static/cee && npm install --legacy-peer-deps && npm run build && cd ../..`. The `--legacy-peer-deps` flag
-   is needed because `@forge/bridge`'s dependencies and `react-scripts` (Create React App) want conflicting
+   with a `missing resource 'static/cee/build'` lint error if you skip this. 
+   From the repo root: run `npm install`. Then `cd static/cee && npm install --legacy-peer-deps && npm run build && cd ../..`. 
+   The `--legacy-peer-deps` flag is needed because `@forge/bridge`'s dependencies and `react-scripts` want conflicting
    TypeScript peer versions - neither actually matters here since this project has no TypeScript in it, but
    npm's default resolver still hard-fails on the mismatch without the flag.
 
@@ -125,9 +120,16 @@ pre-created request types - none of that is portable as-is. Getting it running o
    target. All Forms/JSM calls in this app go over a plain external fetch() rather than Forge's native product
    bridge. If you change anything under `static/cee/src` later, you need to rebuild (`npm run build`) before redeploying -
    `forge deploy` alone re-uploads whatever's already sitting in `static/cee/build`, it doesn't rebuild it.
-2) Provision a dedicated, non-personal Atlassian account to call the Forms API with, and generate an API token for it at id.atlassian.com/manage-profile/security/api-tokens. Store its email and token as encrypted Forge variables: `forge variables set --encrypt FORMS_API_EMAIL` and `forge variables set --encrypt FORMS_API_TOKEN`, then `forge deploy`. buildAuthHeader() in src/index.js reads these from process.env - see "Rotating the Forms API credential" below for how to update them later.
-3) Mirror the two Confluence pages this app expects. Template versions of both are published (view-only) here
-   as a starting point to copy from:
+2) Provision a service Atlassian account or use a personal account with the right permission scopes to call the Forms API with, and generate an API token for it at `id.atlassian.com/manage-profile/security/api-tokens`. Store its email and token as encrypted Forge variables after the initial `forge deploy`: `forge variables set --encrypt FORMS_API_EMAIL` and `forge variables set --encrypt FORMS_API_TOKEN`, then `forge deploy` again to update. buildAuthHeader() in src/index.js reads these from process.env - see "Rotating the Forms API credential" below for how to update them later.
+   - Note that service account and permission scopes are managed by the site admin at `https://admin.atlassian.com/` in Directory/Service Accounts. After creating a service account, create credentials with the required classic Jira permission scopes listed below for the API calls:
+     - manage:jira-project
+     - read:jira-work
+     - read:servicedesk-request
+     - write:jira-work
+     - write:servicedesk-request
+     - manage:servicedesk-customer
+   - Then ensure the service account has access roles to both Jira and JSM. The JSM roles should be `User access admin` and `User (agent)` and Jira roles should be `User access admin` and `User` dependent on your role setup. App roles can be verified and changed in App/Atlassian apps.
+3) Mirror the two Confluence pages this app expects. Template versions of both are published (view-only) here as a starting point to copy from:
    - Exercise Designer template: https://cee-templates.atlassian.net/wiki/external/MWI4MDRmNGUwYmYxNDliZTlmYjU2OTAxNGIxZDQzNTI
    - AAR Question Bank template: https://cee-templates.atlassian.net/wiki/external/ZGI0NTlhYTEyMzYzNGIzN2IxOTkzYTlmYmJkZTU4Y2I
   
@@ -143,11 +145,11 @@ pre-created request types - none of that is portable as-is. Getting it running o
 4) Set up your own JSM project and request types, then copy src/config.example.js to src/config.js (gitignored,
    never committed - this keeps your real site identifiers out of source control) and fill in:
    - PROJECT_KEY - the target JSM project's numeric ID (not its key) - look it up via
-     GET /rest/api/3/project/search on your site.
-   - REQUEST_TYPES - a small pool of request types (e.g. 3), manually created ahead of time in the JSM
+     `GET /rest/api/3/project/search on your site`.
+   - REQUEST_TYPES - a small pool of request types (e.g. 'AAR #1', 'AAR #2', etc.), manually created ahead of time in the JSM
      project and attached to a portal group - see "Request type provisioning" below for why this has to be
      done manually rather than through the app. Find their ids via
-     GET /rest/servicedeskapi/servicedesk/{id}/requesttype.
+     `GET /rest/servicedeskapi/servicedesk/{project_key}/requesttype` with the non-numeric project key.
    - SITE_BASE_URL/PORTAL_ID/GROUP_ID - used only to build direct customer-portal links back to a created
      form; PORTAL_ID and GROUP_ID come from the same servicedesk/requesttype lookup above.
    See function map items 20, 21, and 21a below for exactly what each constant does.
@@ -409,7 +411,3 @@ changes are needed to rotate them - only the stored Forge variables need updatin
     up a JSM project's numeric ID for PROJECT_KEY.
 13) https://developer.atlassian.com/cloud/jira/service-desk/rest/intro/ - Jira Service Management REST API,
     used to look up service desks and request types for REQUEST_TYPES/PORTAL_ID/GROUP_ID.
-
-Note: the Forms/Proforma API (api.atlassian.com/jira/forms/cloud/...) that createEvaluationForm/
-deleteEvaluationForm call has no public reference doc as of this writing - its request/response shapes were
-worked out through direct testing rather than documentation.
